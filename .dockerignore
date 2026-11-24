@@ -1,0 +1,15 @@
+node_modules
+.next
+out
+data
+server-go
+.git
+.gitignore
+docs
+*.md
+.env
+.env.local
+*.log
+*.tsbuildinfo
+.tmp
+scripts/start-app.ps1

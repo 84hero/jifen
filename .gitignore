@@ -1,0 +1,29 @@
+node_modules/
+.next/
+out/
+build/
+dist/
+
+# 本地数据库与备份
+data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+.env
+.env.local
+*.log
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
+
+# 临时分析副本
+.tmp/
+
+# Go 本地构建产物
+server-go/family-points-api
+server-go/family-points-api.exe
+server-go/server
+server-go/server.exe
+server-go/bin/

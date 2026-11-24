@@ -1,0 +1,38 @@
+# 优+心愿罐：静态前端由 openresty 统一 webroot 托管，Go API 独立容器
+# 对外由 pwsg-gateway 的 openresty 提供：
+#   /jifen/*      -> /opt/pwsg-gateway/www/jifen（纯静态，直接 release）
+#   /jifen/api/*  -> fp-jifen-api:8080（Go JSON API）
+# API 容器不映射宿主机端口。
+name: pwsg-jifen
+
+services:
+  api:
+    build:
+      context: ./server-go
+      dockerfile: Dockerfile
+    image: family-points-api:latest
+    container_name: fp-jifen-api
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      TZ: Asia/Shanghai
+      PORT: "8080"
+      DB_PATH: /app/data/family.db
+      APP_VERSION: "20261154.007"
+    volumes:
+      # SQLite 落在宿主项目 data/ 目录，便于备份与拷贝
+      - ./data:/app/data
+    networks:
+      - gw-net
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+networks:
+  gw-net:
+    external: true
+    name: pwsg-gateway_gw-net

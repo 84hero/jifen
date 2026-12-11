@@ -63,7 +63,8 @@ export default function ParentsAdmin({
   function openReset(target: Parent) {
     setMode('reset');
     setTargetId(target.id);
-    setPhone(target.phone ?? '');
+    // 重置走成员 id，不需要也不使用完整号码
+    setPhone('');
     setPassword('');
     setPassword2('');
     setError('');
@@ -74,7 +75,8 @@ export default function ParentsAdmin({
     setTargetId(target.id);
     setName(target.name);
     setEmoji(target.emoji);
-    setPhone(target.phone ?? '');
+    // 不预填完整号码：接口只下发掩码，改号时由用户重新输入，留空即保持不变
+    setPhone('');
     setPassword('');
     setPassword2('');
     setError('');
@@ -99,13 +101,19 @@ export default function ParentsAdmin({
     if (mode === 'edit') {
       if (!targetId) return setError('没有找到这个家长');
       if (!name.trim()) return setError('称呼不能空着');
-      if (!/^1[3-9]\d{9}$/.test(phone)) return setError('手机号要填 11 位');
+      const nextPhone = phone.trim();
+      if (nextPhone && !/^1[3-9]\d{9}$/.test(nextPhone)) return setError('手机号要填 11 位，不想改就留空');
       setBusy(true);
       try {
         const res = await fetch(withBase('/api/members'), {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: targetId, name: name.trim(), emoji, phone }),
+          body: JSON.stringify({
+            id: targetId,
+            name: name.trim(),
+            emoji,
+            ...(nextPhone ? { phone: nextPhone } : {}),
+          }),
         });
         const data = await res.json();
         if (!data.ok) {
@@ -115,7 +123,11 @@ export default function ParentsAdmin({
           return;
         }
         setParents((prev) =>
-          prev.map((row) => (row.id === targetId ? { ...row, name: name.trim(), emoji, phone } : row)),
+          prev.map((row) =>
+            row.id === targetId
+              ? { ...row, name: name.trim(), emoji, phone: nextPhone ? maskPhone(nextPhone) : row.phone }
+              : row,
+          ),
         );
         setMode(null);
         setTargetId(null);
@@ -131,7 +143,7 @@ export default function ParentsAdmin({
       return;
     }
 
-    if (!/^1[3-9]\d{9}$/.test(phone)) return setError('手机号要填 11 位');
+    if (mode === 'add' && !/^1[3-9]\d{9}$/.test(phone)) return setError('手机号要填 11 位');
     if (password.length < 6) return setError('密码至少 6 位');
     if (password !== password2) return setError('两次输入的密码不一样');
     if (mode === 'add' && !name.trim()) return setError('先填家长称呼');
@@ -144,7 +156,7 @@ export default function ParentsAdmin({
         body: JSON.stringify(
           mode === 'add'
             ? { name: name.trim(), emoji, phone, password }
-            : { phone, newPassword: password },
+            : { id: targetId, newPassword: password },
         ),
       });
       const data = await res.json();
@@ -186,6 +198,8 @@ export default function ParentsAdmin({
     }
   }
 
+  const currentPhone = parents.find((p) => p.id === targetId)?.phone ?? '';
+
   return (
     <>
       <section className="card p-5">
@@ -193,7 +207,7 @@ export default function ParentsAdmin({
           <div>
             <h2 className="text-base font-black">家长账号</h2>
             <p className="mt-1 text-xs text-[#9A7A5D]">
-              {isOwner ? 'owner 可以添加家长、编辑资料、按手机号重置密码' : '只有 owner 能添加家长或修改其他家长资料'}
+              {isOwner ? 'owner 可以添加家长、编辑资料、重置密码' : '只有 owner 能添加家长或修改其他家长资料'}
             </p>
           </div>
           {isOwner ? (
@@ -318,6 +332,23 @@ export default function ParentsAdmin({
             {mode === 'edit' ? (
               <>
                 <label className="mt-4 block text-sm font-bold">手机号（登录用）</label>
+                <p className="mt-1 text-xs text-[#9A7A5D]">
+                  当前 {currentPhone ? maskPhone(currentPhone) : '未设置'}；要换号就输入新的 11 位号码，不改就留空。
+                </p>
+                <input
+                  className="input mt-2"
+                  inputMode="numeric"
+                  maxLength={11}
+                  placeholder="留空则不修改"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 11))}
+                />
+              </>
+            ) : null}
+
+            {mode === 'add' ? (
+              <>
+                <label className="mt-4 block text-sm font-bold">家长手机号</label>
                 <input
                   className="input mt-2"
                   inputMode="numeric"
@@ -329,18 +360,15 @@ export default function ParentsAdmin({
               </>
             ) : null}
 
+            {mode === 'reset' ? (
+              <p className="mt-4 text-sm text-[#7E9A92]">
+                正在重置 {parents.find((p) => p.id === targetId)?.name ?? '这位家长'} 的密码（
+                {currentPhone ? maskPhone(currentPhone) : '未设置手机号'}）。
+              </p>
+            ) : null}
+
             {mode !== 'edit' ? (
               <>
-                <label className="mt-4 block text-sm font-bold">家长手机号</label>
-                <input
-                  className="input mt-2"
-                  inputMode="numeric"
-                  maxLength={11}
-                  placeholder="用来确认是哪个家长"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 11))}
-                />
-
                 <label className="mt-3 block text-sm font-bold">
                   {mode === 'add' ? '初始密码（≥6 位）' : '新密码（≥6 位）'}
                 </label>

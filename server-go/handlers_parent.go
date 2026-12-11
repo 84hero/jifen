@@ -118,13 +118,11 @@ func handleParentSettings(w http.ResponseWriter, r *http.Request) {
 	parents := make([]H, 0)
 	var me *Member
 	isOwner := family.OwnerMemberID != nil && *family.OwnerMemberID == s.ID
-	// 隐私口径：只有 owner 拿到完整号码（用于编辑资料），其他家长视角一律只收掩码。
+	// 隐私口径：任何视角（含 owner）都只下发掩码，完整号码不出接口。
+	// 改号由前端重新输入，重置密码走成员 id，不需要原文。
 	phoneOf := func(m *Member) any {
 		if m.Phone == nil {
 			return nil
-		}
-		if isOwner {
-			return *m.Phone
 		}
 		return maskPhone(*m.Phone)
 	}

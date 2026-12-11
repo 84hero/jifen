@@ -72,6 +72,14 @@ func isPassword(v string) bool {
 
 func isPhone(v string) bool { return phoneRe.MatchString(strings.TrimSpace(v)) }
 
+// ptrStr 安全解引用可空字符串，配合掩码使用。
+func ptrStr(v *string) string {
+	if v == nil {
+		return ""
+	}
+	return *v
+}
+
 // maskPhone 展示用脱敏：11 位固定「前 3 + **** + 后 4」，
 // 其他长度只保留末 2 位、其余打码，任何情况下都不回原文。
 func maskPhone(v string) string {

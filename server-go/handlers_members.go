@@ -183,6 +183,7 @@ func handleMembers(w http.ResponseWriter, r *http.Request) {
 }
 
 type parentBody struct {
+	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Emoji       string `json:"emoji"`
 	Phone       string `json:"phone"`
@@ -235,22 +236,33 @@ func handleParents(w http.ResponseWriter, r *http.Request) {
 			writeFail(w, "添加失败，稍后再试", 500, nil)
 			return
 		}
-		writeOK(w, H{"member": H{"id": parent.ID, "name": parent.Name, "phone": parent.Phone}})
+		writeOK(w, H{"member": H{"id": parent.ID, "name": parent.Name, "phone": maskPhone(ptrStr(parent.Phone))}})
 	case http.MethodPatch:
 		var body parentBody
 		if !decodeBody(r, &body) {
 			writeFail(w, "参数错误", 400, nil)
 			return
 		}
-		phone := strings.TrimSpace(body.Phone)
-		if !isPhone(phone) {
-			writeFail(w, "请填写要重置的家长手机号", 400, nil)
-			return
-		}
-		parent, _ := findParentByPhone(s.FamilyID, phone)
-		if parent == nil {
-			writeFail(w, "这个手机号不是这家的家长", 404, nil)
-			return
+		var parent *Member
+		if id := toID(body.ID); id != "" {
+			// 首选成员 id：前端只持有掩码号码，重置密码不能再依赖完整手机号
+			target, _ := getMember(id)
+			if target == nil || target.FamilyID != s.FamilyID || target.Role != "parent" {
+				writeFail(w, "家长不存在", 404, nil)
+				return
+			}
+			parent = target
+		} else {
+			phone := strings.TrimSpace(body.Phone)
+			if !isPhone(phone) {
+				writeFail(w, "请填写要重置的家长手机号", 400, nil)
+				return
+			}
+			parent, _ = findParentByPhone(s.FamilyID, phone)
+			if parent == nil {
+				writeFail(w, "这个手机号不是这家的家长", 404, nil)
+				return
+			}
 		}
 		if !isPassword(body.NewPassword) {
 			writeFail(w, "新密码至少 6 位，不能有空格", 400, nil)

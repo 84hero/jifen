@@ -22,7 +22,7 @@ services:
       TZ: Asia/Shanghai
       PORT: "8080"
       DB_PATH: /app/data/family.db
-      APP_VERSION: "20261154.008"
+      APP_VERSION: "20261154.009"
     volumes:
       - ./data:/app/data
       - /usr/share/zoneinfo:/usr/share/zoneinfo:ro

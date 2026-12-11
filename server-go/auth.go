@@ -72,6 +72,25 @@ func isPassword(v string) bool {
 
 func isPhone(v string) bool { return phoneRe.MatchString(strings.TrimSpace(v)) }
 
+// maskPhone 展示用脱敏：11 位固定「前 3 + **** + 后 4」，
+// 其他长度只保留末 2 位、其余打码，任何情况下都不回原文。
+func maskPhone(v string) string {
+	phone := strings.TrimSpace(v)
+	if phone == "" {
+		return ""
+	}
+	runes := []rune(phone)
+	n := len(runes)
+	if n == 11 {
+		return string(runes[:3]) + "****" + string(runes[7:])
+	}
+	const keep = 2
+	if n <= keep {
+		return strings.Repeat("*", n)
+	}
+	return strings.Repeat("*", n-keep) + string(runes[n-keep:])
+}
+
 func normalizeAnswer(v string) string {
 	v = strings.TrimSpace(strings.ToLower(v))
 	return strings.Map(func(r rune) rune {

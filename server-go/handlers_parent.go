@@ -118,16 +118,26 @@ func handleParentSettings(w http.ResponseWriter, r *http.Request) {
 	parents := make([]H, 0)
 	var me *Member
 	isOwner := family.OwnerMemberID != nil && *family.OwnerMemberID == s.ID
+	// 隐私口径：只有 owner 拿到完整号码（用于编辑资料），其他家长视角一律只收掩码。
+	phoneOf := func(m *Member) any {
+		if m.Phone == nil {
+			return nil
+		}
+		if isOwner {
+			return *m.Phone
+		}
+		return maskPhone(*m.Phone)
+	}
 	for _, m := range members {
 		memberList = append(memberList, H{
 			"id": m.ID, "name": m.Name, "role": m.Role, "emoji": m.Emoji, "color": m.Color,
 			"hasPin": m.HasPin, "hasPassword": m.HasPassword,
-			"birthdate": m.Birthdate, "phone": m.Phone,
+			"birthdate": m.Birthdate, "phone": phoneOf(m),
 		})
 		if m.Role == "parent" {
 			parents = append(parents, H{
 				"id": m.ID, "name": m.Name, "emoji": m.Emoji, "color": m.Color,
-				"phone": m.Phone, "isOwner": family.OwnerMemberID != nil && *family.OwnerMemberID == m.ID,
+				"phone": phoneOf(m), "isOwner": family.OwnerMemberID != nil && *family.OwnerMemberID == m.ID,
 			})
 		}
 		if m.ID == s.ID {

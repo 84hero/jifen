@@ -1,28 +1,31 @@
-# 优+心愿罐：静态前端由 openresty 统一 webroot 托管，Go API 独立容器
-# 对外由 pwsg-gateway 的 openresty 提供：
-#   /jifen/*      -> /opt/pwsg-gateway/www/jifen（纯静态，直接 release）
-#   /jifen/api/*  -> fp-jifen-api:8080（Go JSON API）
-# API 容器不映射宿主机端口。
+# 优+心愿罐运行态：容器不 build，只挂载构建产物与数据
+#
+#   前端静态  openresty 的 webroot 挂载 /opt/pwsg-gateway/www，软链接 www/jifen 指向当前 release；
+#   后端 API  本容器挂载 ./data（数据 + 软链接 jifen-api -> releases/<rel>/jifen-api）。
+#
+# 版本由 deploy/release.ps1 -App jifen 用 ln 软链接切换，release 名 = 构建产物对应的 commit shortid。
+# 换版不重建镜像、不改本文件：换链后 `docker compose up -d --no-build api` 即切换。
+# 因此 server-go/Dockerfile 仅保留给需要独立镜像的场景，发布流程不使用它。
 name: pwsg-jifen
 
 services:
   api:
-    build:
-      context: ./server-go
-      dockerfile: Dockerfile
-    image: family-points-api:latest
+    image: alpine:3.20          # 纯运行时镜像，没有构建阶段
     container_name: fp-jifen-api
     restart: unless-stopped
+    user: "1000:1000"
+    working_dir: /app/data
+    command: ["/app/data/jifen-api"]
     env_file:
-      - .env
+      - ./jifen.env             # SESSION_SECRET 等私密配置
     environment:
       TZ: Asia/Shanghai
       PORT: "8080"
       DB_PATH: /app/data/family.db
-      APP_VERSION: "20261154.007"
+      APP_VERSION: "20261154.008"
     volumes:
-      # SQLite 落在宿主项目 data/ 目录，便于备份与拷贝
       - ./data:/app/data
+      - /usr/share/zoneinfo:/usr/share/zoneinfo:ro
     networks:
       - gw-net
     healthcheck:

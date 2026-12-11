@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import Spinner from './Spinner';
 import { withBase } from '@/lib/base-path';
+import { maskPhone } from '@/lib/mask';
 import { sayMessage, sfxSuccess, speak } from '@/lib/sfx';
 
 type Parent = {
@@ -214,7 +215,7 @@ export default function ParentsAdmin({
                   {p.isOwner ? <span className="chip ml-2 text-[10px]">owner</span> : null}
                   {p.id === meId ? <span className="ml-1 text-xs font-normal text-[#B79B80]">（我）</span> : null}
                 </p>
-                <p className="num text-xs text-[#9A7A5D]">{p.phone ?? '还没填手机号'}</p>
+                <p className="num text-xs text-[#9A7A5D]">{p.phone ? maskPhone(p.phone) : '还没填手机号'}</p>
               </div>
               {isOwner ? (
                 <button

@@ -51,15 +51,15 @@
 1. **首页**：所有孩子的卡片（余额、本周获得、优+数、已花），待确认兑换提醒，最新动态
 2. **记一笔**（弹层）：加分 / 扣分切换 → 奖励项大按钮 → 数量步进 → 备注 → 提交，成功显示 `+N` 动效
 3. **明细**：按孩子筛选、按日期分组、逐条撤销
-4. **心愿管理**：上架（名称/emoji/所需积分/库存）、上下架、删除；待确认兑换一键「已领取 / 退回积分」
+4. **心愿管理**：上架（名称/一句话简介/图标 emoji/所需积分/库存/单次兑换最多几个）、上下架、删除；待确认兑换一键「已领取 / 退回积分」
 5. **设置**：成员列表与增删改（含重置密码）、立即备份、导出 JSON
 6. **统计**：余额、累计获得、累计花费、优+ 数、本周新增（孩子卡片 + 我的页面）
 
 ### 孩子端
 
-1. **首页**：大字号余额、优+ 徽章、本周新增、距离下一个心愿还差多少（进度条）、最近 5 条记录
+1. **首页**：大字号余额、优+ 徽章、本周新增、距离下一个心愿还差多少（进度条，可点着听）、最近 5 条记录
 2. **记录**：全部 / 获得 / 花掉，按日期分组
-3. **心愿屋**：心愿网格（够分 / 还差几分 / 已兑完）、兑换流程（确认 → 支付密码 → 成功页）、我的兑换状态
+3. **心愿屋**：心愿网格（够分 / 还差几分 / 已兑完）、**心愿名字和简介点一下就念出来**、兑换流程（数量选择 → 确认 → 支付密码 → 成功页）、我的兑换状态
 4. **我的**：累计统计、支付密码设置/修改、兑换记录、切换身份、家长入口
 
 ### PWA
@@ -99,8 +99,9 @@ reward_items  id, name, emoji, points, is_common, is_youjia, archived, sort
 point_records id, member_id, kind(reward|deduct|adjust|redeem|refund), title, emoji,
               amount(±), note, reward_item_id, gift_id, created_by, created_at,
               revoked_at, revoke_note
-gifts         id, name, emoji, cost, stock(null=不限), active, sort
-redemptions   id, member_id, gift_id, gift_name, gift_emoji, cost,
+gifts         id, name, intro(空串=没写简介), emoji, cost, stock(null=不限),
+              max_qty(单次兑换最多几个，默认 1), active, sort
+redemptions   id, member_id, gift_id, gift_name, gift_emoji, qty(默认 1), cost(总价=qty×单价),
               status(pending|done|refunded), requested_at, handled_at, handled_by
 settings      key, value
 ```

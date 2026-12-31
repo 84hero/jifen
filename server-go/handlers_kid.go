@@ -51,7 +51,10 @@ func handleKidState(w http.ResponseWriter, r *http.Request) {
 		if g.Stock != nil && *g.Stock <= 0 {
 			continue
 		}
-		giftList = append(giftList, H{"id": g.ID, "name": g.Name, "emoji": g.Emoji, "cost": g.Cost, "stock": g.Stock})
+		giftList = append(giftList, H{
+			"id": g.ID, "name": g.Name, "desc": g.Desc, "emoji": g.Emoji,
+			"cost": g.Cost, "stock": g.Stock, "maxQty": g.MaxQty,
+		})
 	}
 	rewards, _ := listRewards(s.FamilyID, false, false)
 	rewardList := make([]H, 0, len(rewards))
@@ -62,7 +65,7 @@ func handleKidState(w http.ResponseWriter, r *http.Request) {
 	redemptionList := make([]H, 0, len(redemptions))
 	for _, rd := range redemptions {
 		redemptionList = append(redemptionList, H{
-			"id": rd.ID, "giftName": rd.GiftName, "giftEmoji": rd.GiftEmoji,
+			"id": rd.ID, "giftName": rd.GiftName, "giftEmoji": rd.GiftEmoji, "qty": rd.Qty,
 			"cost": rd.Cost, "status": rd.Status, "requestedAt": rd.RequestedAt,
 		})
 	}
@@ -98,6 +101,7 @@ type kidBody struct {
 	Pin    string `json:"pin"`
 	OldPin string `json:"oldPin"`
 	GiftID string `json:"giftId"`
+	Qty    *int   `json:"qty"`
 }
 
 func handleKidAction(w http.ResponseWriter, r *http.Request) {
@@ -163,20 +167,40 @@ func handleKidAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		rateClear(pinKey)
+		qty := 1
+		if body.Qty != nil {
+			qty = *body.Qty
+		}
+		maxQty := gift.MaxQty
+		if maxQty < 1 {
+			maxQty = 1
+		}
+		if qty < 1 || qty > maxQty {
+			writeFail(w, "一次最多换 "+itoa(maxQty)+" 个哦", 400, nil)
+			return
+		}
+		if gift.Stock != nil && *gift.Stock > 0 && qty > *gift.Stock {
+			qty = *gift.Stock
+		}
+		if gift.Stock != nil && *gift.Stock <= 0 {
+			writeFail(w, "这个心愿已经被换完啦", 400, nil)
+			return
+		}
+		totalCost := gift.Cost * qty
 		stats, _ := kidStats(me.ID)
-		if stats.Balance < gift.Cost {
+		if stats.Balance < totalCost {
 			family, _ := getFamily(me.FamilyID)
 			pointName := "积分"
 			if family != nil {
 				pointName = family.PointName
 			}
-			need := gift.Cost - stats.Balance
+			need := totalCost - stats.Balance
 			writeFail(w, "还差 "+itoa(need)+" "+pointName+"，再加油一下！", 400, H{"need": need})
 			return
 		}
-		if gift.Stock != nil && *gift.Stock <= 0 {
-			writeFail(w, "这个心愿已经被换完啦", 400, nil)
-			return
+		title := "兑换：" + gift.Name
+		if qty > 1 {
+			title = "兑换：" + gift.Name + " ×" + itoa(qty)
 		}
 		tx, err := dbHandle.Begin()
 		if err != nil {
@@ -184,17 +208,17 @@ func handleKidAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer tx.Rollback()
-		if _, err = tx.Exec(`INSERT INTO redemptions (id, member_id, gift_id, gift_name, gift_emoji, cost)
-VALUES (?, ?, ?, ?, ?, ?)`, newID(), me.ID, gift.ID, gift.Name, gift.Emoji, gift.Cost); err != nil {
+		if _, err = tx.Exec(`INSERT INTO redemptions (id, member_id, gift_id, gift_name, gift_emoji, qty, cost)
+VALUES (?, ?, ?, ?, ?, ?, ?)`, newID(), me.ID, gift.ID, gift.Name, gift.Emoji, qty, totalCost); err != nil {
 			writeFail(w, "兑换失败，稍后再试", 500, nil)
 			return
 		}
-		if _, err = addPointsRecordTx(tx, me.ID, "redeem", "兑换："+gift.Name, gift.Emoji, -gift.Cost, nil, nil, ptr(gift.ID), me.Name); err != nil {
+		if _, err = addPointsRecordTx(tx, me.ID, "redeem", title, gift.Emoji, -totalCost, nil, nil, ptr(gift.ID), me.Name); err != nil {
 			writeFail(w, "兑换失败，稍后再试", 500, nil)
 			return
 		}
 		if gift.Stock != nil {
-			if _, err = tx.Exec(`UPDATE gifts SET stock=stock-1 WHERE id=?`, gift.ID); err != nil {
+			if _, err = tx.Exec(`UPDATE gifts SET stock=stock-? WHERE id=?`, qty, gift.ID); err != nil {
 				writeFail(w, "兑换失败，稍后再试", 500, nil)
 				return
 			}
@@ -203,7 +227,7 @@ VALUES (?, ?, ?, ?, ?, ?)`, newID(), me.ID, gift.ID, gift.Name, gift.Emoji, gift
 			writeFail(w, "兑换失败，稍后再试", 500, nil)
 			return
 		}
-		writeOK(w, H{"cost": gift.Cost, "balance": stats.Balance - gift.Cost})
+		writeOK(w, H{"cost": totalCost, "qty": qty, "balance": stats.Balance - totalCost})
 		return
 	}
 	writeFail(w, "未知操作", 400, nil)

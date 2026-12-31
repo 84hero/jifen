@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import Spinner from '@/components/Spinner';
 import PointsBump from '@/components/PointsBump';
 import { withBase } from '@/lib/base-path';
+import { speak, warmUpAudio } from '@/lib/sfx';
 import type { KidState } from '@/lib/app-types';
 
 export default function KidHome() {
@@ -89,7 +90,15 @@ export default function KidHome() {
 
           {nextGift ? (
             <div className="relative z-10 mt-5 rounded-2xl bg-white/18 p-4">
-              <p className="text-sm font-bold text-white">
+              <p
+                className="text-sm font-bold text-white"
+                onClick={() => {
+                  warmUpAudio();
+                  speak(
+                    `再攒 ${gap} ${state.family.pointName}，就能换 ${nextGift.name}。${nextGift.desc ?? ''}`,
+                  );
+                }}
+              >
                 再攒 <span className="num text-lg">{gap}</span> {state.family.pointName}，就能换「{nextGift.emoji} {nextGift.name}」
               </p>
               <div className="progress-track mt-3">

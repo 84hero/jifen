@@ -55,8 +55,8 @@ func handleParentGifts(w http.ResponseWriter, r *http.Request) {
 	giftList := make([]H, 0, len(gifts))
 	for _, g := range gifts {
 		giftList = append(giftList, H{
-			"id": g.ID, "name": g.Name, "emoji": g.Emoji, "cost": g.Cost,
-			"stock": g.Stock, "active": g.Active,
+			"id": g.ID, "name": g.Name, "desc": g.Desc, "emoji": g.Emoji, "cost": g.Cost,
+			"stock": g.Stock, "maxQty": g.MaxQty, "active": g.Active,
 		})
 	}
 	pending, _ := listRedemptions(s.FamilyID, "", "pending", 50)
@@ -64,7 +64,7 @@ func handleParentGifts(w http.ResponseWriter, r *http.Request) {
 	for _, rd := range pending {
 		pendingList = append(pendingList, H{
 			"id": rd.ID, "memberName": rd.MemberName, "giftName": rd.GiftName,
-			"giftEmoji": rd.GiftEmoji, "cost": rd.Cost, "requestedAt": rd.RequestedAt,
+			"giftEmoji": rd.GiftEmoji, "qty": rd.Qty, "cost": rd.Cost, "requestedAt": rd.RequestedAt,
 		})
 	}
 	writeOK(w, H{

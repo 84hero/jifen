@@ -10,10 +10,33 @@ import (
 type giftBody struct {
 	ID     string          `json:"id"`
 	Name   string          `json:"name"`
+	Desc   *string         `json:"desc"`
 	Emoji  string          `json:"emoji"`
 	Cost   *int            `json:"cost"`
 	Stock  json.RawMessage `json:"stock"`
+	MaxQty *int            `json:"maxQty"`
 	Active *bool           `json:"active"`
+}
+
+const maxGiftQtyLimit = 20
+
+// normalizeGiftQty 单次兑换数量：默认 1，范围 1..20
+func normalizeGiftQty(v int) int {
+	if v < 1 {
+		return 1
+	}
+	if v > maxGiftQtyLimit {
+		return maxGiftQtyLimit
+	}
+	return v
+}
+
+func normalizeGiftDesc(s string) (string, bool) {
+	s = strings.TrimSpace(s)
+	if runeLen(s) > 100 {
+		return "", false
+	}
+	return s, true
 }
 
 func giftBelongsToFamily(id, familyID string) bool {
@@ -70,12 +93,28 @@ func handleGifts(w http.ResponseWriter, r *http.Request) {
 		if emoji == "" {
 			emoji = "🎁"
 		}
-		gift, err := createGift(s.FamilyID, name, emoji, cost, stock)
+		desc := ""
+		if body.Desc != nil {
+			var ok bool
+			desc, ok = normalizeGiftDesc(*body.Desc)
+			if !ok {
+				writeFail(w, "简介太长了，100 字以内就好", 400, nil)
+				return
+			}
+		}
+		maxQty := 1
+		if body.MaxQty != nil {
+			maxQty = normalizeGiftQty(*body.MaxQty)
+		}
+		gift, err := createGift(s.FamilyID, name, desc, emoji, cost, stock, maxQty)
 		if err != nil {
 			writeFail(w, "添加失败，稍后再试", 500, nil)
 			return
 		}
-		writeOK(w, H{"gift": H{"id": gift.ID, "name": gift.Name, "emoji": gift.Emoji, "cost": gift.Cost, "stock": gift.Stock, "active": true}})
+		writeOK(w, H{"gift": H{
+			"id": gift.ID, "name": gift.Name, "desc": gift.Desc, "emoji": gift.Emoji,
+			"cost": gift.Cost, "stock": gift.Stock, "maxQty": gift.MaxQty, "active": true,
+		}})
 	case http.MethodPatch:
 		var body giftBody
 		if !decodeBody(r, &body) {
@@ -108,7 +147,20 @@ func handleGifts(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		updateGift(gift.ID, active, cost, stock)
+		desc := gift.Desc
+		if body.Desc != nil {
+			var ok bool
+			desc, ok = normalizeGiftDesc(*body.Desc)
+			if !ok {
+				writeFail(w, "简介太长了，100 字以内就好", 400, nil)
+				return
+			}
+		}
+		maxQty := gift.MaxQty
+		if body.MaxQty != nil {
+			maxQty = normalizeGiftQty(*body.MaxQty)
+		}
+		updateGift(gift.ID, active, cost, stock, desc, maxQty)
 		writeOK(w, nil)
 	case http.MethodDelete:
 		id := toID(r.URL.Query().Get("id"))
@@ -122,7 +174,7 @@ func handleGifts(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if giftRedeemCount(id) > 0 {
-			updateGift(id, false, gift.Cost, gift.Stock)
+			updateGift(id, false, gift.Cost, gift.Stock, gift.Desc, gift.MaxQty)
 			writeOK(w, H{"archived": true})
 			return
 		}
@@ -154,9 +206,9 @@ func handleRedemptions(w http.ResponseWriter, r *http.Request) {
 	var familyID string
 	var handledAt, handledBy sql.NullString
 	err := dbHandle.QueryRow(`SELECT rd.id, rd.member_id, rd.gift_id, rd.gift_name, rd.gift_emoji,
-rd.cost, rd.status, rd.requested_at, rd.handled_at, rd.handled_by, m.family_id
+rd.qty, rd.cost, rd.status, rd.requested_at, rd.handled_at, rd.handled_by, m.family_id
 FROM redemptions rd JOIN members m ON m.id=rd.member_id WHERE rd.id=?`, id).
-		Scan(&rd.ID, &rd.MemberID, &rd.GiftID, &rd.GiftName, &rd.GiftEmoji, &rd.Cost,
+		Scan(&rd.ID, &rd.MemberID, &rd.GiftID, &rd.GiftName, &rd.GiftEmoji, &rd.Qty, &rd.Cost,
 			&rd.Status, &rd.RequestedAt, &handledAt, &handledBy, &familyID)
 	if err == sql.ErrNoRows || (err == nil && familyID != s.FamilyID) {
 		writeFail(w, "兑换记录不存在", 404, nil)
@@ -177,6 +229,14 @@ FROM redemptions rd JOIN members m ON m.id=rd.member_id WHERE rd.id=?`, id).
 	}
 	if body.Action == "refund" {
 		gift, _ := getGift(rd.GiftID)
+		qty := rd.Qty
+		if qty < 1 {
+			qty = 1
+		}
+		title := "退回：" + rd.GiftName
+		if qty > 1 {
+			title = "退回：" + rd.GiftName + " ×" + itoa(qty)
+		}
 		tx, err := dbHandle.Begin()
 		if err != nil {
 			writeFail(w, "退回失败，稍后再试", 500, nil)
@@ -187,12 +247,12 @@ FROM redemptions rd JOIN members m ON m.id=rd.member_id WHERE rd.id=?`, id).
 			writeFail(w, "退回失败，稍后再试", 500, nil)
 			return
 		}
-		if _, err = addPointsRecordTx(tx, rd.MemberID, "refund", "退回："+rd.GiftName, "↩️", rd.Cost, nil, nil, &rd.GiftID, s.Name); err != nil {
+		if _, err = addPointsRecordTx(tx, rd.MemberID, "refund", title, "↩️", rd.Cost, nil, nil, &rd.GiftID, s.Name); err != nil {
 			writeFail(w, "退回失败，稍后再试", 500, nil)
 			return
 		}
 		if gift != nil && gift.Stock != nil {
-			if _, err = tx.Exec(`UPDATE gifts SET stock=stock+1 WHERE id=?`, gift.ID); err != nil {
+			if _, err = tx.Exec(`UPDATE gifts SET stock=stock+? WHERE id=?`, qty, gift.ID); err != nil {
 				writeFail(w, "退回失败，稍后再试", 500, nil)
 				return
 			}

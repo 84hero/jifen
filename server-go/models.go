@@ -61,11 +61,15 @@ type RewardItem struct {
 type Gift struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
-	Emoji  string `json:"emoji"`
-	Cost   int    `json:"cost"`
-	Stock  *int   `json:"stock"`
-	Active bool   `json:"active"`
-	Sort   int    `json:"-"`
+	// Desc 是心愿简介，给孩子点着听用的，可以为空
+	Desc  string `json:"desc"`
+	Emoji string `json:"emoji"`
+	Cost  int    `json:"cost"`
+	Stock *int   `json:"stock"`
+	// MaxQty 是单次兑换最多几个，最小 1；等于 1 时孩子端不出现数量选择
+	MaxQty int  `json:"maxQty"`
+	Active bool `json:"active"`
+	Sort   int  `json:"-"`
 }
 
 type Redemption struct {
@@ -75,6 +79,7 @@ type Redemption struct {
 	GiftID      string  `json:"giftId"`
 	GiftName    string  `json:"giftName"`
 	GiftEmoji   string  `json:"giftEmoji"`
+	Qty         int     `json:"qty"`
 	Cost        int     `json:"cost"`
 	Status      string  `json:"status"`
 	RequestedAt string  `json:"requestedAt"`

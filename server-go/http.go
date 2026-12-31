@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-var appVersion = env("APP_VERSION", "20261154.009")
+var appVersion = env("APP_VERSION", "20261154.010")
 var basePath = env("BASE_PATH", "/jifen")
 
 func env(key, fallback string) string {

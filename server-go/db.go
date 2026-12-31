@@ -78,9 +78,11 @@ CREATE TABLE IF NOT EXISTS gifts (
   id TEXT PRIMARY KEY NOT NULL,
   family_id TEXT NOT NULL,
   name TEXT NOT NULL,
+  intro TEXT NOT NULL DEFAULT '',
   emoji TEXT NOT NULL DEFAULT '🎁',
   cost INTEGER NOT NULL,
   stock INTEGER,
+  max_qty INTEGER NOT NULL DEFAULT 1,
   active INTEGER NOT NULL DEFAULT 1,
   sort INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
@@ -91,6 +93,7 @@ CREATE TABLE IF NOT EXISTS redemptions (
   gift_id TEXT NOT NULL,
   gift_name TEXT NOT NULL,
   gift_emoji TEXT NOT NULL DEFAULT '🎁',
+  qty INTEGER NOT NULL DEFAULT 1,
   cost INTEGER NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending',
   requested_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
@@ -131,6 +134,12 @@ func openDB(path string) error {
 	addColumnIfMissing(conn, "members", "session_version", "session_version INTEGER NOT NULL DEFAULT 1")
 	addColumnIfMissing(conn, "families", "point_name", "point_name TEXT NOT NULL DEFAULT '积分'")
 	addColumnIfMissing(conn, "families", "point_emoji", "point_emoji TEXT NOT NULL DEFAULT '💰'")
+	// 心愿简介 / 单次兑换上限 / 兑换数量：老库补齐，默认值与新库一致
+	addColumnIfMissing(conn, "gifts", "intro", `intro TEXT NOT NULL DEFAULT ''`)
+	addColumnIfMissing(conn, "gifts", "max_qty", "max_qty INTEGER NOT NULL DEFAULT 1")
+	addColumnIfMissing(conn, "redemptions", "qty", "qty INTEGER NOT NULL DEFAULT 1")
+	conn.Exec(`UPDATE gifts SET max_qty=1 WHERE max_qty IS NULL OR max_qty<1`)
+	conn.Exec(`UPDATE redemptions SET qty=1 WHERE qty IS NULL OR qty<1`)
 	conn.Exec(`PRAGMA user_version = 2`)
 	dbHandle = conn
 	if err := normalizeBirthdates(); err != nil {
@@ -700,7 +709,7 @@ func scanGift(row interface{ Scan(...any) error }) (*Gift, error) {
 	var g Gift
 	var stock sql.NullInt64
 	var active int
-	err := row.Scan(&g.ID, &g.Name, &g.Emoji, &g.Cost, &stock, &active, &g.Sort)
+	err := row.Scan(&g.ID, &g.Name, &g.Desc, &g.Emoji, &g.Cost, &stock, &g.MaxQty, &active, &g.Sort)
 	if err != nil {
 		return nil, err
 	}
@@ -708,11 +717,14 @@ func scanGift(row interface{ Scan(...any) error }) (*Gift, error) {
 		n := int(stock.Int64)
 		g.Stock = &n
 	}
+	if g.MaxQty < 1 {
+		g.MaxQty = 1
+	}
 	g.Active = active == 1
 	return &g, nil
 }
 
-const selectGift = `SELECT id, name, emoji, cost, stock, active, sort FROM gifts`
+const selectGift = `SELECT id, name, intro, emoji, cost, stock, max_qty, active, sort FROM gifts`
 
 func listGifts(familyID string, activeOnly bool) ([]*Gift, error) {
 	sqlText := selectGift + ` WHERE family_id=?`
@@ -744,12 +756,12 @@ func getGift(id string) (*Gift, error) {
 	return g, err
 }
 
-func createGift(familyID, name, emoji string, cost int, stock *int) (*Gift, error) {
+func createGift(familyID, name, desc, emoji string, cost int, stock *int, maxQty int) (*Gift, error) {
 	var maxSort int
 	dbHandle.QueryRow(`SELECT COALESCE(MAX(sort),0)+1 FROM gifts WHERE family_id=?`, familyID).Scan(&maxSort)
 	id := newID()
-	_, err := dbHandle.Exec(`INSERT INTO gifts (id, family_id, name, emoji, cost, stock, sort) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		id, familyID, name, emoji, cost, nullInt(stock), maxSort)
+	_, err := dbHandle.Exec(`INSERT INTO gifts (id, family_id, name, intro, emoji, cost, stock, max_qty, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, familyID, name, desc, emoji, cost, nullInt(stock), maxQty, maxSort)
 	if err != nil {
 		return nil, err
 	}
@@ -763,8 +775,9 @@ func nullInt(v *int) any {
 	return *v
 }
 
-func updateGift(id string, active bool, cost int, stock *int) error {
-	_, err := dbHandle.Exec(`UPDATE gifts SET active=?, cost=?, stock=? WHERE id=?`, boolInt(active), cost, nullInt(stock), id)
+func updateGift(id string, active bool, cost int, stock *int, desc string, maxQty int) error {
+	_, err := dbHandle.Exec(`UPDATE gifts SET active=?, cost=?, stock=?, intro=?, max_qty=? WHERE id=?`,
+		boolInt(active), cost, nullInt(stock), desc, maxQty, id)
 	return err
 }
 
@@ -782,9 +795,12 @@ func deleteGift(id string) error {
 func scanRedemption(row interface{ Scan(...any) error }) (*Redemption, error) {
 	var r Redemption
 	var handledAt, handledBy, memberName sql.NullString
-	err := row.Scan(&r.ID, &r.MemberID, &r.GiftID, &r.GiftName, &r.GiftEmoji, &r.Cost, &r.Status, &r.RequestedAt, &handledAt, &handledBy, &memberName)
+	err := row.Scan(&r.ID, &r.MemberID, &r.GiftID, &r.GiftName, &r.GiftEmoji, &r.Qty, &r.Cost, &r.Status, &r.RequestedAt, &handledAt, &handledBy, &memberName)
 	if err != nil {
 		return nil, err
+	}
+	if r.Qty < 1 {
+		r.Qty = 1
 	}
 	if handledAt.Valid {
 		r.HandledAt = &handledAt.String
@@ -815,7 +831,7 @@ func listRedemptions(familyID, kidID, status string, limit int) ([]*Redemption, 
 	}
 	args = append(args, limit)
 	rows, err := dbHandle.Query(`SELECT rd.id, rd.member_id, rd.gift_id, rd.gift_name, rd.gift_emoji,
-rd.cost, rd.status, rd.requested_at, rd.handled_at, rd.handled_by, m.name AS member_name
+rd.qty, rd.cost, rd.status, rd.requested_at, rd.handled_at, rd.handled_by, m.name AS member_name
 FROM redemptions rd JOIN members m ON m.id=rd.member_id
 WHERE `+strings.Join(where, " AND ")+`
 ORDER BY rd.requested_at DESC, rd.rowid DESC LIMIT ?`, args...)
@@ -867,15 +883,15 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, newID(), familyID, it[0], it[1], it[2], it[3],
 		}
 	}
 	if giftsCount == 0 {
-		rows := [][4]any{
-			{"一根棒棒糖", "🍭", 10, nil},
-			{"动画片 30 分钟", "📺", 20, nil},
-			{"小玩具一个", "🧸", 50, nil},
-			{"心愿大奖", "🎡", 200, 1},
+		rows := [][5]any{
+			{"一根棒棒糖", "和爸爸妈妈去小卖部挑一根", "🍭", 10, nil},
+			{"动画片 30 分钟", "晚上写作业前看完一集", "📺", 20, nil},
+			{"小玩具一个", "自己挑一个喜欢的小玩具", "🧸", 50, nil},
+			{"心愿大奖", "攒够了，全家陪你一起去", "🎡", 200, 1},
 		}
 		for i, it := range rows {
-			_, err := dbHandle.Exec(`INSERT INTO gifts (id, family_id, name, emoji, cost, stock, sort)
-VALUES (?, ?, ?, ?, ?, ?, ?)`, newID(), familyID, it[0], it[1], it[2], it[3], i+1)
+			_, err := dbHandle.Exec(`INSERT INTO gifts (id, family_id, name, intro, emoji, cost, stock, max_qty, sort)
+VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)`, newID(), familyID, it[0], it[1], it[2], it[3], it[4], i+1)
 			if err != nil {
 				return err
 			}

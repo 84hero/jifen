@@ -5,10 +5,35 @@ import Spinner from './Spinner';
 import { withBase } from '@/lib/base-path';
 import { sayMessage, sfxSuccess, speak } from '@/lib/sfx';
 
-type Gift = { id: string; name: string; emoji: string; cost: number; stock: number | null; active: boolean };
-type Pending = { id: string; memberName: string; giftName: string; giftEmoji: string; cost: number; requestedAt: string };
+type Gift = {
+  id: string;
+  name: string;
+  desc?: string;
+  emoji: string;
+  cost: number;
+  stock: number | null;
+  maxQty?: number;
+  active: boolean;
+};
+type Pending = {
+  id: string;
+  memberName: string;
+  giftName: string;
+  giftEmoji: string;
+  qty?: number;
+  cost: number;
+  requestedAt: string;
+};
 
-const GIFTS_EMOJI = ['🎁', '🍭', '📺', '🧸', '🎡', '🍦', '🎮', '📚', '⚽', '🎨'];
+/** 心愿图标：常见礼物、玩具、零食、玩乐、文具分几类，够家长随手挑 */
+const GIFTS_EMOJI = [
+  '🎁', '🧸', '🪀', '🧩', '🎲', '🪁', '🎈', '🎉',
+  '🍭', '🍫', '🍪', '🍦', '🍰', '🍿', '🥤', '🍕',
+  '📺', '🎮', '🎬', '🎟️', '🎡', '🎢', '🎠', '🎪',
+  '⚽', '🏀', '🏸', '🏓', '🚲', '🛹', '🛴', '🏊',
+  '🎨', '🖌️', '🎹', '🎸', '🎤', '🥁', '📚', '📖',
+  '🐶', '🐱', '🐰', '🦄', '🚗', '✈️', '🏕️', '🌱',
+];
 
 export default function GiftsAdmin({
   gifts,
@@ -24,9 +49,11 @@ export default function GiftsAdmin({
   const [giftRows, setGiftRows] = useState<Gift[]>(gifts);
   const [pendingRows, setPendingRows] = useState<Pending[]>(pending);
   const [name, setName] = useState('');
+  const [desc, setDesc] = useState('');
   const [emoji, setEmoji] = useState('🎁');
   const [cost, setCost] = useState('20');
   const [stock, setStock] = useState('');
+  const [maxQty, setMaxQty] = useState('1');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [adding, setAdding] = useState(false);
@@ -44,9 +71,11 @@ export default function GiftsAdmin({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name: name.trim(),
+        desc: desc.trim(),
         emoji,
         cost: costNum,
         stock: stock.trim() === '' ? null : Number(stock),
+        maxQty: Number(maxQty) || 1,
       }),
     });
     const data = await res.json();
@@ -58,8 +87,10 @@ export default function GiftsAdmin({
       return;
     }
     setName('');
+    setDesc('');
     setCost('20');
     setStock('');
+    setMaxQty('1');
     setAdding(false);
     if (data.gift) setGiftRows((prev) => [...prev, data.gift as Gift]);
     sfxSuccess();
@@ -133,7 +164,7 @@ export default function GiftsAdmin({
                 <span className="text-2xl">{p.giftEmoji}</span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-black">
-                    {p.memberName} 兑换「{p.giftName}」
+                    {p.memberName} 兑换「{p.giftName}」{(p.qty ?? 1) > 1 ? ` ×${p.qty}` : ''}
                   </p>
                   <p className="text-xs text-[#9A7A5D]">{p.requestedAt.slice(5, 16)} · 已扣 {p.cost} {pointName}</p>
                 </div>
@@ -195,14 +226,25 @@ export default function GiftsAdmin({
               onChange={(e) => setName(e.target.value)}
             />
 
+            <p className="mt-3 text-sm font-bold">
+              一句话简介 <span className="text-xs font-normal text-[#9A7A5D]">（可空，孩子能点着听）</span>
+            </p>
+            <input
+              className="input mt-2"
+              placeholder="比如：和爸爸妈妈去店里自己挑"
+              maxLength={100}
+              value={desc}
+              onChange={(e) => setDesc(e.target.value)}
+            />
+
             <p className="mt-3 text-sm font-bold">图标</p>
-            <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+            <div className="mt-2 grid max-h-[168px] grid-cols-8 gap-1.5 overflow-y-auto pr-1">
               {GIFTS_EMOJI.map((e) => (
                 <button
                   key={e}
                   type="button"
                   onClick={() => setEmoji(e)}
-                  className={`grid h-10 w-10 shrink-0 place-items-center rounded-full text-xl ${
+                  className={`grid h-9 w-9 place-items-center rounded-full text-lg ${
                     emoji === e ? 'bg-[#FFE3C4] ring-2 ring-[#FFB56B]' : 'bg-white'
                   }`}
                 >
@@ -222,7 +264,7 @@ export default function GiftsAdmin({
                 />
               </div>
               <div>
-                <label className="text-sm font-bold">数量（可空）</label>
+                <label className="text-sm font-bold">库存（可空）</label>
                 <input
                   className="input mt-2 text-center"
                   inputMode="numeric"
@@ -231,6 +273,22 @@ export default function GiftsAdmin({
                   onChange={(e) => setStock(e.target.value.replace(/\D/g, '').slice(0, 4))}
                 />
               </div>
+            </div>
+
+            <div className="mt-3">
+              <label className="text-sm font-bold">单次兑换最多几个</label>
+              <input
+                className="input mt-2 text-center font-black"
+                inputMode="numeric"
+                value={maxQty}
+                onChange={(e) => {
+                  const v = e.target.value.replace(/\D/g, '').slice(0, 2);
+                  setMaxQty(v === '' ? '' : String(Math.min(20, Math.max(1, Number(v)))));
+                }}
+              />
+              <p className="mt-1 text-xs text-[#9A7A5D]">
+                默认 1 个：孩子只能一次换一个，页面上不出现数量选择
+              </p>
             </div>
 
             {error ? <p className="mt-3 text-sm font-bold text-[#E2603F]">{error}</p> : null}
@@ -259,8 +317,12 @@ export default function GiftsAdmin({
                     {gift.name}
                     {!gift.active ? <span className="ml-1 text-xs font-normal text-[#B79B80]">（已下架）</span> : null}
                   </p>
+                  {gift.desc ? (
+                    <p className="truncate text-xs text-[#B79B80]">{gift.desc}</p>
+                  ) : null}
                   <p className="text-xs text-[#9A7A5D]">
-                    {gift.cost} {pointName} · {gift.stock === null ? '不限量' : `剩 ${gift.stock} 个`}
+                    {gift.cost} {pointName} · {gift.stock === null ? '不限量' : `剩 ${gift.stock} 个`} · 单次最多{' '}
+                    {gift.maxQty ?? 1} 个
                   </p>
                 </div>
                 <button

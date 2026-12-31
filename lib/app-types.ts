@@ -26,9 +26,13 @@ export type RecordView = {
 export type GiftView = {
   id: string;
   name: string;
+  /** 心愿简介，孩子端可以点着听 */
+  desc?: string;
   emoji: string;
   cost: number;
   stock: number | null;
+  /** 单次兑换最多几个，默认 1；等于 1 时孩子端不出现数量选择 */
+  maxQty?: number;
   active?: boolean;
 };
 
@@ -36,6 +40,7 @@ export type RedemptionView = {
   id: string;
   giftName: string;
   giftEmoji: string;
+  qty?: number;
   cost: number;
   status: 'pending' | 'done' | 'refunded';
   requestedAt: string;
@@ -101,6 +106,7 @@ export type ParentGiftsState = {
     memberName: string;
     giftName: string;
     giftEmoji: string;
+    qty?: number;
     cost: number;
     requestedAt: string;
   }[];
